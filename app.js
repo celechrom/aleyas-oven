@@ -134,13 +134,35 @@ views.recipes = async () => {
       r.missing.map(m => h('div', { class: 'warn' }, '⚠ ' + m)))),
     recipes.length ? null : h('p', { class: 'muted' }, 'No recipes yet.')];
 };
+const priceLabel = i => num(i.cost_per_base) ? `RM ${(num(i.cost_per_base) * (i.base_unit === 'pcs' ? 1 : 100)).toFixed(2)} / ${i.base_unit === 'pcs' ? 'pc' : '100' + i.base_unit}` : 'no price yet';
+const NEW_ING = '__new__';
 function lineRow(container, l = {}, kind = 'recipe') {
-  const name = h('input', { list: 'ings', placeholder: 'Ingredient', value: l.name || '' });
   const qty = h('input', { type: 'number', step: 'any', placeholder: 'Qty', value: l.quantity ?? '' });
   const unit = unitSelect(l.unit || 'g');
   const total = h('input', { type: 'number', step: '0.01', placeholder: 'Total RM', value: l.line_total ?? '' });
-  const row = h('div', { class: 'line' + (kind === 'invoice' ? ' inv' : '') }, name, qty, unit, kind === 'invoice' ? total : null, h('button', { class: 'del small', onclick: () => row.remove() }, '✕'));
-  row.get = () => ({ name: name.value.trim(), quantity: num(qty.value), unit: unit.value, line_total: num(total.value) });
+  let getName, nameEl;
+  if (kind === 'recipe') {
+    // dropdown of ingredients already known (from invoices or other recipes); "New ingredient" lets you type a name
+    const known = ingredientsCache.find(i => i.name.toLowerCase() === (l.name || '').trim().toLowerCase());
+    const sel = h('select', {}, h('option', { value: '', selected: !l.name }, 'Choose ingredient…'),
+      ingredientsCache.map(i => h('option', { value: i.name, selected: known?.id === i.id }, `${i.name} (${priceLabel(i)})`)),
+      h('option', { value: NEW_ING, selected: !!l.name && !known }, '+ New ingredient…'));
+    const typed = h('input', { placeholder: 'New ingredient name', value: !known ? (l.name || '') : '' });
+    const sync = () => { typed.style.display = sel.value === NEW_ING ? '' : 'none'; };
+    sel.onchange = () => {
+      sync(); if (sel.value === NEW_ING) typed.focus();
+      const ing = ingredientsCache.find(i => i.name === sel.value);
+      if (ing && guessBase(unit.value) !== ing.base_unit) unit.value = ing.base_unit; // g for flour, ml for milk, pcs for eggs
+    };
+    sync();
+    nameEl = h('div', { class: 'ingname' }, sel, typed);
+    getName = () => (sel.value === NEW_ING ? typed.value : sel.value).trim();
+  } else {
+    const name = h('input', { list: 'ings', placeholder: 'Ingredient', value: l.name || '' });
+    nameEl = name; getName = () => name.value.trim();
+  }
+  const row = h('div', { class: 'line' + (kind === 'invoice' ? ' inv' : '') }, nameEl, qty, unit, kind === 'invoice' ? total : null, h('button', { class: 'del small', onclick: () => row.remove() }, '✕'));
+  row.get = () => ({ name: getName(), quantity: num(qty.value), unit: unit.value, line_total: num(total.value) });
   container.append(row);
   return row;
 }
