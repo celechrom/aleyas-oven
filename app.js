@@ -8,6 +8,8 @@ const UNITS = { g:['w',1], kg:['w',1000], ml:['v',1], l:['v',1000], tsp:['v',5],
 const BASE = { w:'g', v:'ml', c:'pcs' };
 const rm = n => 'RM ' + (Number(n) || 0).toFixed(2);
 const num = v => Number(v) || 0;
+// today's date (YYYY-MM-DD) in the phone's own time zone; toISOString() alone gives the UTC date, which is yesterday in Malaysia before 8am
+const todayLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 function h(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -80,7 +82,7 @@ async function route() {
     h('header', {}, h('img', { src: 'logo.png' }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', style: 'background:#fff', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
     h('nav', {}, TABS.map(([k, label]) => h('a', { href: '#' + k, class: k === tab ? 'on' : '' }, label))),
     main);
-  try { main.replaceChildren(...await (views[tab] || views.orders)()); } catch (e) { main.replaceChildren(h('p', { class: 'warn' }, 'Something went wrong: ' + e.message)); }
+  try { main.replaceChildren(...(await (views[tab] || views.orders)()).flat(Infinity).filter(x => x != null && x !== false)); } catch (e) { main.replaceChildren(h('p', { class: 'warn' }, 'Something went wrong: ' + e.message)); }
 }
 const refresh = () => route();
 
@@ -211,7 +213,7 @@ views.invoices = async () => {
 };
 function editInvoice() {
   let image = null;
-  const f = { supplier: h('input'), date: h('input', { type: 'date', value: new Date().toISOString().slice(0, 10) }), total: h('input', { type: 'number', step: '0.01' }) };
+  const f = { supplier: h('input'), date: h('input', { type: 'date', value: todayLocal() }), total: h('input', { type: 'number', step: '0.01' }) };
   const lines = h('div'); lineRow(lines, {}, 'invoice');
   const status = h('div', { class: 'muted' });
   const file = h('input', { type: 'file', accept: 'image/*', onchange: async () => {
@@ -296,23 +298,23 @@ function editOrder(o, products) {
 
 // ---------- bake list ----------
 views.bake = async () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();
   const [orders, recipes, products] = await Promise.all([q(sb.from('reservations').select('*, reservation_items(*)').eq('status', 'open').gte('due_date', today).order('due_date')), loadRecipes(), q(sb.from('products').select('*'))]);
   const rById = Object.fromEntries(recipes.map(r => [r.id, r])), pById = Object.fromEntries(products.map(p => [p.id, p]));
   const days = {};
   for (const o of orders) for (const it of o.reservation_items) { const p = pById[it.product_id]; ((days[o.due_date] ||= {})[p.recipe_id] ||= 0); days[o.due_date][p.recipe_id] += it.quantity * p.jars_per_unit; }
   const out = [h('h2', {}, 'What to bake'), h('p', { class: 'muted' }, 'Totals of open reservations from today on, by date.')];
-  const total = {};
+  const batchesByRecipe = {};
   for (const [d, rs] of Object.entries(days)) {
     out.push(h('div', { class: 'card' }, h('b', {}, new Date(d + 'T00:00').toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'short' })),
-      h('table', {}, Object.entries(rs).map(([rid, jars]) => { const r = rById[rid], batches = Math.ceil(jars / num(r.jars_per_batch)); (total[rid] ||= 0); total[rid] += jars;
+      h('table', {}, Object.entries(rs).map(([rid, jars]) => { const r = rById[rid], batches = Math.ceil(jars / num(r.jars_per_batch)); (batchesByRecipe[rid] ||= 0); batchesByRecipe[rid] += batches;
         return h('tr', {}, h('td', {}, r.name), h('td', { class: 'num' }, `${jars} jars`), h('td', { class: 'num muted' }, `${batches} batch${batches > 1 ? 'es' : ''}`)); }))));
   }
   if (!Object.keys(days).length) return [...out, h('p', { class: 'muted' }, 'Nothing to bake yet.')];
   // ingredients shopping total across all upcoming days
   const need = {};
-  for (const [rid, jars] of Object.entries(total)) { const r = rById[rid], batches = Math.ceil(jars / num(r.jars_per_batch)); for (const l of r.lines) { const b = toBase(num(l.quantity), l.unit, l.ingredients.base_unit); if (b == null) continue; const n = (need[l.ingredients.name] ||= { qty: 0, unit: l.ingredients.base_unit, cost: num(l.ingredients.cost_per_base) }); n.qty += b * batches; } }
-  out.push(h('h3', {}, 'Ingredients needed for everything above'), h('div', { class: 'card' }, h('table', {}, Object.entries(need).map(([n, v]) => h('tr', {}, h('td', {}, n), h('td', { class: 'num' }, v.unit === 'pcs' ? `${v.qty} pcs` : v.qty >= 1000 ? `${(v.qty / 1000).toFixed(2)} ${v.unit === 'g' ? 'kg' : 'l'}` : `${Math.round(v.qty)} ${v.unit}`), h('td', { class: 'num muted' }, rm(v.qty * v.cost)))))));
+  for (const [rid, batches] of Object.entries(batchesByRecipe)) { const r = rById[rid]; for (const l of r.lines) { const b = toBase(num(l.quantity), l.unit, l.ingredients.base_unit); if (b == null) continue; const n = (need[l.ingredients.name] ||= { qty: 0, unit: l.ingredients.base_unit, cost: num(l.ingredients.cost_per_base) }); n.qty += b * batches; } }
+  out.push(h('h3', {}, 'Ingredients needed for all the batches above'), h('div', { class: 'card' }, h('table', {}, Object.entries(need).map(([n, v]) => h('tr', {}, h('td', {}, n), h('td', { class: 'num' }, v.unit === 'pcs' ? `${v.qty} pcs` : v.qty >= 1000 ? `${(v.qty / 1000).toFixed(2)} ${v.unit === 'g' ? 'kg' : 'l'}` : `${Math.round(v.qty)} ${v.unit}`), h('td', { class: 'num muted' }, rm(v.qty * v.cost)))))));
   return out;
 };
 
