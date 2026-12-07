@@ -52,19 +52,17 @@ async function ingredientByName(name, unit) {
 
 // ---------- auth + shell ----------
 function loginScreen() {
-  let signup = false;
   const email = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email' });
-  const pass = h('input', { type: 'password', placeholder: 'Password (6+ characters)', autocomplete: 'current-password' });
-  const btn = h('button', {}, 'Log in');
-  const toggle = h('a', { href: '#', onclick: e => { e.preventDefault(); signup = !signup; btn.textContent = signup ? 'Create account' : 'Log in'; toggle.textContent = signup ? 'I already have an account' : 'Create an account'; } }, 'Create an account');
-  btn.onclick = async () => {
-    const creds = { email: email.value.trim(), password: pass.value };
-    const { data, error } = signup ? await sb.auth.signUp(creds) : await sb.auth.signInWithPassword(creds);
+  const pass = h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
+  const btn = h('button', {}, 'Open the oven');
+  const go = async () => {
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
     if (error) return toast(error.message);
-    if (signup && !data.session) return toast('Check your email to confirm, then log in.');
     start();
   };
-  $app.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'logo.png', alt: "Aleya's Oven" }), h('p', { class: 'muted' }, 'Your sweet escape'), email, h('div', { style: 'height:8px' }), pass, h('div', { style: 'height:12px' }), btn, h('p', {}, toggle)));
+  btn.onclick = go;
+  pass.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  $app.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'logo.png', alt: "Aleya's Oven" }), h('p', { class: 'muted' }, 'Your sweet escape'), email, h('div', { style: 'height:8px' }), pass, h('div', { style: 'height:12px' }), btn));
 }
 const TABS = [['orders', 'Orders'], ['bake', 'Bake list'], ['recipes', 'Recipes'], ['products', 'Products'], ['invoices', 'Invoices'], ['ingredients', 'Ingredients']];
 const views = {};
