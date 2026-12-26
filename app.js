@@ -20,7 +20,7 @@ function h(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(kid));
   return e;
 }
-function toast(msg) { const t = h('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.remove(), 2800); }
+function toast(msg) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 function unitSelect(sel) { return h('select', {}, Object.keys(UNITS).map(u => h('option', { value: u, selected: u === sel }, u))); }
 // quantity in unit -> amount in the ingredient's base unit; null when units don't match
 function toBase(q, unit, baseUnit) {
@@ -34,12 +34,27 @@ let ingredientsCache = [];
 function modal(title, body, onSave, saveLabel = 'Save') {
   const bg = h('div', { class: 'modal-bg' });
   const close = () => bg.remove();
-  const save = h('button', { onclick: async () => { save.disabled = true; try { if (await onSave() !== false) close(); } catch (e) { toast(e.message); } save.disabled = false; } }, saveLabel);
-  bg.append(h('div', { class: 'modal' }, h('h2', {}, title), body, h('div', { class: 'row', style: 'margin-top:14px' }, save, h('button', { class: 'ghost', onclick: close }, 'Cancel'))));
+  const save = h('button', { onclick: async () => { save.disabled = true; try { if (await onSave() !== false) { close(); if (!document.querySelector('.toast')) toast('Saved'); } } catch (e) { toast(friendlyError(e)); } save.disabled = false; } }, saveLabel);
+  bg.append(h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h2', {}, title), body, h('div', { class: 'row', style: 'margin-top:14px' }, save, h('button', { class: 'ghost', onclick: close }, 'Cancel'))));
   document.body.append(bg);
+  // tie each label to the field right after it, so screen readers and tapping the label both work
+  bg.querySelectorAll('label').forEach(l => { const f = l.nextElementSibling; if (f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) { f.id ||= 'f' + Math.random().toString(36).slice(2, 9); l.htmlFor = f.id; } });
+  bg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   return close;
 }
-async function q(promise) { const { data, error } = await promise; if (error) { toast(error.message); throw error; } return data; }
+function friendlyError(e) {
+  const m = String(e?.message || e || '');
+  if (!navigator.onLine || /failed to fetch|networkerror|load failed/i.test(m)) return 'No internet connection. Check your signal and try again.';
+  if (/jwt|not authenticated|log in again/i.test(m)) return 'Your login ran out. Please log out and log in again.';
+  return 'Something went wrong: ' + m;
+}
+async function q(promise) { const { data, error } = await promise; if (error) { toast(friendlyError(error)); throw error; } return data; }
+function offlineBanner() {
+  const bar = h('div', { class: 'offline', role: 'alert' }, 'You are offline. Changes will not save until the internet is back.');
+  const sync = () => { bar.style.display = navigator.onLine ? 'none' : ''; };
+  window.addEventListener('online', sync); window.addEventListener('offline', sync); sync();
+  document.body.prepend(bar);
+}
 async function loadIngredients() { ingredientsCache = await q(sb.from('ingredients').select('*').order('name')); return ingredientsCache; }
 function ingredientDatalist() { return h('datalist', { id: 'ings' }, ingredientsCache.map(i => h('option', { value: i.name }))); }
 async function ingredientByName(name, unit) {
@@ -54,21 +69,26 @@ async function ingredientByName(name, unit) {
 
 // ---------- auth + shell ----------
 function loginScreen() {
-  const email = h('input', { type: 'email', placeholder: 'Email', autocomplete: 'email' });
-  const pass = h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
+  const email = h('input', { type: 'email', placeholder: 'Email', 'aria-label': 'Email', autocomplete: 'email' });
+  const pass = h('input', { type: 'password', placeholder: 'Password', 'aria-label': 'Password', autocomplete: 'current-password' });
   const btn = h('button', {}, 'Open the oven');
   const go = async () => {
-    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
-    if (error) return toast(error.message);
+    if (!email.value.trim() || !pass.value) return toast('Enter your email and password');
+    btn.disabled = true; btn.textContent = 'Opening…';
+    let error; try { ({ error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value })); } catch (e) { error = e; }
+    btn.disabled = false; btn.textContent = 'Open the oven';
+    if (error) return toast(/invalid login/i.test(error.message) ? 'Wrong email or password. Please try again.' : friendlyError(error));
     start();
   };
   btn.onclick = go;
   pass.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  $app.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'logo.png', alt: "Aleya's Oven" }), h('p', { class: 'muted' }, 'Your sweet escape'), email, h('div', { style: 'height:8px' }), pass, h('div', { style: 'height:12px' }), btn));
+  $app.replaceChildren(h('div', { class: 'login' }, h('img', { src: 'logo.webp', alt: "Aleya's Oven", width: 150, height: 150 }), h('p', { class: 'muted' }, 'Your sweet escape'), email, h('div', { style: 'height:8px' }), pass, h('div', { style: 'height:12px' }), btn));
 }
 const TABS = [['orders', 'Orders'], ['bake', 'Bake list'], ['recipes', 'Recipes'], ['products', 'Products'], ['invoices', 'Invoices'], ['ingredients', 'Ingredients']];
 const views = {};
+let started = false;
 async function start() {
+  if (!started) { started = true; offlineBanner(); }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return loginScreen();
   await loadIngredients();
@@ -79,8 +99,8 @@ async function route() {
   const tab = (location.hash.slice(1) || 'orders');
   const main = h('main', {}, 'Loading…');
   $app.replaceChildren(
-    h('header', {}, h('img', { src: 'logo.png' }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', style: 'background:#fff', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
-    h('nav', {}, TABS.map(([k, label]) => h('a', { href: '#' + k, class: k === tab ? 'on' : '' }, label))),
+    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', style: 'background:#fff', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
+    h('nav', { 'aria-label': 'Main' }, TABS.map(([k, label]) => h('a', { href: '#' + k, class: k === tab ? 'on' : '', 'aria-current': k === tab ? 'page' : null }, label))),
     main);
   try { main.replaceChildren(...(await (views[tab] || views.orders)()).flat(Infinity).filter(x => x != null && x !== false)); } catch (e) { main.replaceChildren(h('p', { class: 'warn' }, 'Something went wrong: ' + e.message)); }
 }
@@ -137,9 +157,9 @@ views.recipes = async () => {
 const priceLabel = i => num(i.cost_per_base) ? `RM ${(num(i.cost_per_base) * (i.base_unit === 'pcs' ? 1 : 100)).toFixed(2)} / ${i.base_unit === 'pcs' ? 'pc' : '100' + i.base_unit}` : 'no price yet';
 const NEW_ING = '__new__';
 function lineRow(container, l = {}, kind = 'recipe') {
-  const qty = h('input', { type: 'number', step: 'any', placeholder: 'Qty', value: l.quantity ?? '' });
+  const qty = h('input', { type: 'number', step: 'any', min: 0, placeholder: 'Qty', value: l.quantity ?? '' });
   const unit = unitSelect(l.unit || 'g');
-  const total = h('input', { type: 'number', step: '0.01', placeholder: 'Total RM', value: l.line_total ?? '' });
+  const total = h('input', { type: 'number', step: '0.01', min: 0, placeholder: 'Total RM', value: l.line_total ?? '' });
   let getName, nameEl;
   if (kind === 'recipe') {
     // dropdown of ingredients already known (from invoices or other recipes); "New ingredient" lets you type a name
@@ -195,6 +215,7 @@ views.products = async () => {
   const rcost = Object.fromEntries(recipes.map(r => [r.id, r]));
   return [h('div', { class: 'row between' }, h('h2', {}, 'Products'), h('button', { onclick: () => editProduct(null, recipes) }, '+ New product')),
     h('p', { class: 'muted' }, 'What you sell: a single jar, or a bundle of jars. Margin = profit as a share of the selling price.'),
+    products.length ? null : h('p', { class: 'muted' }, 'No products yet. Add a recipe first, then tap “+ New product” to set a jar or bundle price.'),
     ...products.map(p => {
       const cost = rcost[p.recipe_id].jarCost * p.jars_per_unit, profit = num(p.price) - cost, margin = num(p.price) ? profit / num(p.price) * 100 : 0;
       return h('div', { class: 'card' }, h('div', { class: 'row between' }, h('b', {}, p.name), h('button', { class: 'small ghost', onclick: () => editProduct(p, recipes) }, 'Edit')),
@@ -255,6 +276,7 @@ function editInvoice() {
     h('label', {}, 'Items: name, quantity, unit, total price for that line'), lines, h('button', { class: 'ghost small', onclick: () => lineRow(lines, {}, 'invoice') }, '+ Add item'), h('label', {}, 'Invoice total RM (leave blank to add up the lines)'), f.total), async () => {
     const items = [...lines.children].map(r => r.get()).filter(x => x.name && x.quantity);
     if (!items.length) { toast('Add at least one item'); return false; }
+    if (!f.date.value) { toast('Pick the invoice date'); return false; }
     let path = null;
     if (image) { path = `${crypto.randomUUID()}.jpg`; const { error } = await sb.storage.from('invoices').upload(path, image.blob, { contentType: 'image/jpeg' }); if (error) { toast(error.message); path = null; } }
     const total = num(f.total.value) || items.reduce((s, x) => s + x.line_total, 0);
@@ -276,8 +298,9 @@ function editInvoice() {
 
 // ---------- orders ----------
 views.orders = async () => {
-  const [orders, products] = await Promise.all([q(sb.from('reservations').select('*, reservation_items(*, products(name, jars_per_unit))').neq('status', 'cancelled').order('due_date')), q(sb.from('products').select('*').eq('active', true).order('name'))]);
-  const open = orders.filter(o => o.status === 'open'), done = orders.filter(o => o.status === 'done').slice(-10);
+  const sel = '*, reservation_items(*, products(name, jars_per_unit))';
+  const [open, done, products] = await Promise.all([q(sb.from('reservations').select(sel).eq('status', 'open').order('due_date')),
+    q(sb.from('reservations').select(sel).eq('status', 'done').order('due_date', { ascending: false }).limit(10)), q(sb.from('products').select('*').eq('active', true).order('name'))]);
   const card = o => {
     const total = o.reservation_items.reduce((s, i) => s + i.quantity * num(i.unit_price), 0);
     return h('div', { class: 'card' }, h('div', { class: 'row between' }, h('b', {}, o.customer_name), h('span', {}, o.due_date)),
@@ -289,7 +312,7 @@ views.orders = async () => {
         o.status === 'open' ? h('button', { class: 'small', onclick: async () => { await q(sb.from('reservations').update({ status: 'done' }).eq('id', o.id)); refresh(); } }, 'Mark done') : h('button', { class: 'small ghost', onclick: async () => { await q(sb.from('reservations').update({ status: 'open' }).eq('id', o.id)); refresh(); } }, 'Reopen')));
   };
   return [h('div', { class: 'row between' }, h('h2', {}, 'Orders'), h('button', { onclick: () => editOrder(null, products) }, '+ New reservation')),
-    open.length ? open.map(card) : h('p', { class: 'muted' }, 'No open reservations.'), done.length ? h('h3', {}, 'Recently done') : null, done.map(card)];
+    open.length ? open.map(card) : h('p', { class: 'muted' }, 'No open reservations yet. Tap “+ New reservation” when a customer orders.'), done.length ? h('h3', {}, 'Recently done') : null, done.map(card)];
 };
 function editOrder(o, products) {
   if (!products.length) return toast('Add a product first (Products tab)');
@@ -309,6 +332,8 @@ function editOrder(o, products) {
   modal(o ? 'Edit reservation' : 'New reservation', h('div', {}, h('label', {}, 'Customer'), f.name, h('label', {}, 'Phone / WhatsApp'), f.phone, h('label', {}, 'Needed on'), f.date, h('label', {}, 'Cookies'), items,
     h('button', { class: 'ghost small', onclick: () => addItem() }, '+ Add item'), h('label', {}, 'Pick up or delivery'), f.ful, locBox, addrBox, h('label', {}, 'Payment'), f.pay, h('label', {}, 'Deposit paid RM'), f.dep, h('label', {}, 'Notes'), f.notes), async () => {
     if (!f.name.value.trim() || !f.date.value) { toast('Customer and date are needed'); return false; }
+    const orderTotal = [...items.children].reduce((t, r) => { const v = r.get(), p = products.find(x => x.id === v.product_id); return t + v.quantity * num(p?.price); }, 0);
+    if (num(f.dep.value) < 0 || (f.pay.value === 'deposit_paid' && num(f.dep.value) > orderTotal)) { toast('The deposit is more than the order total. Please check it.'); return false; }
     const rec = { customer_name: f.name.value.trim(), phone: f.phone.value, due_date: f.date.value, fulfilment: f.ful.value, pickup_location: f.loc.value, delivery_address: f.addr.value, payment_status: f.pay.value, deposit_amount: num(f.dep.value), notes: f.notes.value };
     const id = o ? (await q(sb.from('reservations').update(rec).eq('id', o.id)), o.id) : (await q(sb.from('reservations').insert(rec).select()))[0].id;
     await q(sb.from('reservation_items').delete().eq('reservation_id', id));
