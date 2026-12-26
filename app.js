@@ -99,7 +99,7 @@ async function route() {
   const tab = (location.hash.slice(1) || 'orders');
   const main = h('main', {}, 'Loading…');
   $app.replaceChildren(
-    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', style: 'background:#fff', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
+    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
     h('nav', { 'aria-label': 'Main' }, TABS.map(([k, label]) => h('a', { href: '#' + k, class: k === tab ? 'on' : '', 'aria-current': k === tab ? 'page' : null }, label))),
     main);
   try { main.replaceChildren(...(await (views[tab] || views.orders)()).flat(Infinity).filter(x => x != null && x !== false)); } catch (e) { main.replaceChildren(h('p', { class: 'warn' }, 'Something went wrong: ' + e.message)); }
