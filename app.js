@@ -175,9 +175,17 @@ async function start() {
   route();
 }
 // header and tabs stay put between pages, so the tab bar keeps its scroll position and the pill can slide
+function themeButton() {
+  const label = () => `Switch to ${document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'} mode`;
+  const button = h('button', { class: 'ghost theme', 'aria-label': label(), onclick: () => {
+    try { localStorage.setItem('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); } catch { return toast('This browser does not let the app remember your choice'); }
+    applyTheme(); button.setAttribute('aria-label', label());
+  } });
+  return button;
+}
 function shell(tab) {
   if (!$app.querySelector('main')) $app.replaceChildren(
-    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
+    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), themeButton(), h('button', { class: 'ghost small', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
     h('nav', { 'aria-label': 'Main' }, h('span', { class: 'tabpill' }), TABS.map(([k, label]) => h('a', { href: '#' + k }, label))),
     h('main'));
   $app.querySelectorAll('nav a').forEach(a => { const on = a.hash === '#' + tab; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

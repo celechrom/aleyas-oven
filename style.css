@@ -1,5 +1,5 @@
 /* Aleya's Oven: clean, calm, Apple-style look. One pink accent, soft surfaces, system font, light + dark. */
-:root{color-scheme:light dark;
+:root{color-scheme:light;
   --accent:#c2367f;--on-accent:#fff;--accent-soft:color-mix(in srgb,var(--accent) 11%,transparent);
   --bg:#f5f5f7;--card:#fff;--ink:#1d1d1f;--muted:#6e6e73;
   --field:rgba(118,118,128,.12);--sep:rgba(60,60,67,.14);--glass:rgba(255,255,255,.72);
@@ -8,13 +8,13 @@
   --s0:#c2367f;--s1:#eda100;--s2:#2a78d6;--s3:#1baf7a;
   --spring:cubic-bezier(.2,.8,.2,1);
   --pink:#FF8AC4}
-@media(prefers-color-scheme:dark){:root{
+:root[data-theme=dark]{color-scheme:dark;
   --accent:#ff6fb3;--on-accent:#1a0610;
   --bg:#000;--card:#1c1c1e;--ink:#f5f5f7;--muted:#a1a1a6;
   --field:rgba(118,118,128,.24);--sep:rgba(84,84,88,.5);--glass:rgba(28,28,30,.72);
   --ok:#30d158;--warn:#ffb340;--bad:#ff6961;--blue:#8ab4ff;
   --s0:#d55181;--s1:#c98500;--s2:#3987e5;--s3:#199e70;
-  --shadow:0 0 0 1px rgba(255,255,255,.06)}}
+  --shadow:0 0 0 1px rgba(255,255,255,.06)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
@@ -24,9 +24,17 @@ h3{font-size:.78rem;letter-spacing:.05em;text-transform:uppercase;color:var(--mu
 /* header + tabs: frosted glass */
 header{background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);display:flex;align-items:center;gap:12px;padding:8px 16px;height:60px;position:sticky;top:0;z-index:5;border-bottom:.5px solid var(--sep)}
 header img{width:40px;height:40px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--pink),0 2px 8px rgba(255,138,196,.45)}
-header .title{font-family:"Snell Roundhand","Segoe Script","Brush Script MT",cursive;font-size:1.5rem;line-height:1.1;color:var(--ink)}
+header .title{white-space:nowrap;font-family:"Snell Roundhand","Segoe Script","Brush Script MT",cursive;font-size:1.5rem;line-height:1.1;color:var(--ink)}
 header .tag{font-size:.6rem;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
 header .sp{flex:1}
+/* light and dark switch: shows a moon in light mode and a sun in dark mode */
+button.theme{width:44px;padding:0;flex:none;display:grid;place-items:center}
+button.theme::before{content:"";width:20px;height:20px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat;
+  --icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.8 8.8 0 1 0 11.1 11.1z'/%3E%3C/svg%3E")}
+:root[data-theme=dark] button.theme::before{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E")}
+header button{white-space:nowrap}
+@media(max-width:430px){header{gap:8px;padding:8px 12px}header .tag{letter-spacing:.16em;white-space:nowrap}}
+@media(max-width:360px){header .tag{display:none}header .title{font-size:1.2rem}header img{width:34px;height:34px}header button.small:not(.theme){padding:6px 10px}}
 nav{display:flex;gap:4px;overflow-x:auto;padding:8px 12px;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);position:sticky;top:60px;z-index:4;border-bottom:.5px solid var(--sep);scrollbar-width:none}
 nav::-webkit-scrollbar{display:none}
 nav a{white-space:nowrap;padding:7px 14px;border-radius:999px;text-decoration:none;color:var(--muted);font-size:.9rem;font-weight:500;display:inline-flex;align-items:center;min-height:44px;position:relative;transition:color .2s}
