@@ -43,7 +43,8 @@ main{max-width:900px;margin:0 auto;padding:12px 16px 56px}
 .warn{color:var(--warn);font-size:.82rem}
 /* buttons: filled for the main action, tinted for the rest */
 button,.btn{background:var(--accent);color:var(--on-accent);border:0;border-radius:12px;padding:10px 18px;font-size:.95rem;font-weight:600;cursor:pointer;font-family:inherit;min-height:44px;transition:transform .12s,opacity .12s}
-button:active{transform:scale(.97);opacity:.85}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button:active,.btn:active{transform:scale(.97);opacity:.85}
 button.ghost{background:var(--accent-soft);color:var(--accent)}
 button.small{padding:6px 14px;font-size:.85rem}
 button.danger{background:var(--bad);color:var(--on-accent)}
@@ -80,6 +81,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0
 /* matching and merging ingredients */
 .hint{font-size:.8rem;color:var(--muted);padding:0 4px}
 .hint.check{color:var(--warn);font-weight:600}
+/* customer invoice preview */
+img.invoice{display:block;width:100%;max-width:360px;min-height:280px;margin:8px auto;border-radius:14px;background:#fff;box-shadow:0 0 0 1px var(--sep)}
 [hidden]{display:none!important}
 .pair{display:grid;gap:8px;padding:14px 0;border-bottom:.5px solid var(--sep)}
 .pair .pick{background:var(--field);color:var(--ink);text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;font-weight:400}
