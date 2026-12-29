@@ -53,7 +53,7 @@ function modal(title, body, onSave, saveLabel = 'Save') {
   const save = h('button', { onclick: async () => {
     save.disabled = true; save.textContent = 'Saving…'; save.classList.remove('shake');
     let ok = false;
-    try { ok = await onSave() !== false; if (ok) { sheet.close(); if (!document.querySelector('.toast')) toast('Saved'); } } catch (e) { toast(friendlyError(e)); }
+    try { const next = await onSave(); ok = next !== false; if (ok) { sheet.close(); if (typeof next === 'function') next(); else if (!document.querySelector('.toast')) toast('Saved'); } } catch (e) { toast(friendlyError(e)); }
     if (!ok) { void save.offsetWidth; save.classList.add('shake'); }
     save.disabled = false; save.textContent = saveLabel;
   } }, saveLabel);
@@ -175,9 +175,17 @@ async function start() {
   route();
 }
 // header and tabs stay put between pages, so the tab bar keeps its scroll position and the pill can slide
+function themeButton() {
+  const label = () => `Switch to ${document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'} mode`;
+  const button = h('button', { class: 'ghost theme', 'aria-label': label(), onclick: () => {
+    try { localStorage.setItem('theme', document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); } catch { return toast('This browser does not let the app remember your choice'); }
+    applyTheme(); button.setAttribute('aria-label', label());
+  } });
+  return button;
+}
 function shell(tab) {
   if (!$app.querySelector('main')) $app.replaceChildren(
-    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), h('button', { class: 'ghost small', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
+    h('header', {}, h('img', { src: 'logo.webp', alt: "Aleya's Oven logo", width: 44, height: 44 }), h('div', {}, h('div', { class: 'title' }, "Aleya's Oven"), h('div', { class: 'tag' }, 'Your sweet escape')), h('div', { class: 'sp' }), themeButton(), h('button', { class: 'ghost small', onclick: async () => { await sb.auth.signOut(); loginScreen(); } }, 'Log out')),
     h('nav', { 'aria-label': 'Main' }, h('span', { class: 'tabpill' }), TABS.map(([k, label]) => h('a', { href: '#' + k }, label))),
     h('main'));
   $app.querySelectorAll('nav a').forEach(a => { const on = a.hash === '#' + tab; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -505,7 +513,7 @@ views.orders = async () => {
       h('div', { class: 'row', style: 'margin:6px 0' }, h('span', { class: 'pill ' + o.fulfilment }, o.fulfilment === 'delivery' ? 'Delivery' : 'Pick up: ' + (o.pickup_location || 'Sini Mart')), h('span', { class: 'pill ' + o.payment_status }, { unpaid: 'Unpaid', deposit_paid: 'Deposit ' + rm(o.deposit_amount), paid: 'Paid' }[o.payment_status]),
         h('b', { style: 'margin-left:auto' }, rm(total)), o.payment_status === 'deposit_paid' ? h('span', { class: 'muted' }, `balance ${rm(total - num(o.deposit_amount))}`) : null),
       o.fulfilment === 'delivery' && o.delivery_address ? h('div', { class: 'muted' }, '📍 ' + o.delivery_address) : null, o.notes ? h('div', { class: 'muted' }, '📝 ' + o.notes) : null,
-      h('div', { class: 'row' }, h('button', { class: 'small ghost', onclick: () => editOrder(o, products) }, 'Edit'),
+      h('div', { class: 'row' }, h('button', { class: 'small ghost', onclick: () => editOrder(o, products) }, 'Edit'), h('button', { class: 'small ghost', onclick: () => showInvoice(o) }, 'Invoice'),
         o.status === 'open' ? h('button', { class: 'small', onclick: async () => { await q(sb.from('reservations').update({ status: 'done' }).eq('id', o.id)); refresh(); } }, 'Mark done') : h('button', { class: 'small ghost', onclick: async () => { await q(sb.from('reservations').update({ status: 'open' }).eq('id', o.id)); refresh(); } }, 'Reopen')));
   };
   const sum = f => open.reduce((s, o) => s + f(o), 0), tile = (label, n, money) => h('div', {}, h('div', { class: 'big', 'data-count': n, 'data-money': money ? 1 : null }, money ? rm(n) : n), h('div', {}, label));
@@ -519,31 +527,133 @@ function editOrder(o, all) {
   // deleted products stay choosable only in orders that already have them
   const products = all.filter(p => p.active || o?.reservation_items.some(i => i.product_id === p.id));
   if (!products.length) return toast('Add a product first (Products tab)');
-  const f = { name: h('input', { value: o?.customer_name || '' }), phone: h('input', { type: 'tel', value: o?.phone || '' }), date: h('input', { type: 'date', value: o?.due_date || '' }),
+  const f = { name: h('input', { value: o && o.customer_name !== o.phone ? o.customer_name : '' }), phone: h('input', { type: 'tel', value: o?.phone || '' }), date: h('input', { type: 'date', value: o?.due_date || '' }),
     ful: h('select', {}, [['pickup', 'Customer picks up'], ['delivery', 'I deliver']].map(([v, t]) => h('option', { value: v, selected: v === (o?.fulfilment || 'pickup') }, t))),
     loc: h('input', { value: o?.pickup_location ?? 'Sini Mart' }), addr: h('textarea', { rows: 2 }, o?.delivery_address || ''),
     pay: h('select', {}, [['unpaid', 'Unpaid'], ['deposit_paid', 'Deposit paid'], ['paid', 'Fully paid']].map(([v, t]) => h('option', { value: v, selected: v === (o?.payment_status || 'unpaid') }, t))),
     dep: h('input', { type: 'number', step: '0.01', value: o?.deposit_amount ?? 0 }), notes: h('textarea', { rows: 2 }, o?.notes || '') };
+  // an order keeps the prices it was taken at, so an invoice already sent never changes by itself
+  const priceOf = x => num((o?.reservation_items.find(i => i.product_id === x?.id) || { unit_price: x?.price }).unit_price);
   const items = h('div');
-  const addItem = it => { const p = h('select', {}, products.map(x => h('option', { value: x.id, selected: x.id === it?.product_id }, `${x.name} (${rm(x.price)})`))), qn = h('input', { type: 'number', min: 1, value: it?.quantity ?? 1 });
+  const addItem = it => { const p = h('select', { 'aria-label': 'Product' }, products.map(x => h('option', { value: x.id, selected: x.id === it?.product_id }, `${x.name} (${rm(priceOf(x))})`))), qn = h('input', { type: 'number', min: 1, value: it?.quantity ?? 1 });
     const row = h('div', { class: 'line', style: 'grid-template-columns:3fr 1fr auto' }, p, qn, h('button', { class: 'del small', onclick: () => row.remove() }, '✕')); row.get = () => ({ product_id: p.value, quantity: parseInt(qn.value) || 1 }); items.append(row); };
   (o?.reservation_items || []).forEach(addItem); if (!o) addItem();
   const locBox = h('div'), addrBox = h('div');
   const sync = () => { const d = f.ful.value === 'delivery'; locBox.style.display = d ? 'none' : ''; addrBox.style.display = d ? '' : 'none'; };
   f.ful.onchange = sync;
   locBox.append(h('label', {}, 'Pick up at'), f.loc); addrBox.append(h('label', {}, 'Delivery address'), f.addr); sync();
-  const close = modal(o ? 'Edit reservation' : 'New reservation', h('div', {}, h('label', {}, 'Customer'), f.name, h('label', {}, 'Phone / WhatsApp'), f.phone, h('label', {}, 'Needed on'), f.date, h('label', {}, 'Cookies'), items,
+  const known = h('div', { class: 'hint', role: 'status' });
+  const past = o ? null : sb.from('reservations').select('customer_name, phone, delivery_address').order('created_at', { ascending: false }).limit(500).then(r => r.data || [], () => []);
+  if (!o) f.phone.onchange = async () => {
+    const wa = waNumber(f.phone.value), mine = wa ? (await past).filter(r => waNumber(r.phone) === wa) : []; known.textContent = '';
+    const name = mine.find(r => r.customer_name && r.customer_name !== r.phone)?.customer_name, address = mine.find(r => r.delivery_address)?.delivery_address;
+    if (name && !f.name.value.trim()) { f.name.value = name; known.textContent = `Returning customer: ${name}`; }
+    if (address && !f.addr.value.trim()) f.addr.value = address;
+  };
+  const close = modal(o ? 'Edit reservation' : 'New reservation', h('div', {}, h('label', {}, 'Phone / WhatsApp'), f.phone, known, h('label', {}, 'Customer name (optional)'), f.name, h('label', {}, 'Needed on'), f.date, h('label', {}, 'Cookies'), items,
     h('button', { class: 'ghost small', onclick: () => addItem() }, '+ Add item'), h('label', {}, 'Pick up or delivery'), f.ful, locBox, addrBox, h('label', {}, 'Payment'), f.pay, h('label', {}, 'Deposit paid RM'), f.dep, h('label', {}, 'Notes'), f.notes), async () => {
-    if (!f.name.value.trim() || !f.date.value) { toast('Customer and date are needed'); return false; }
-    const orderTotal = [...items.children].reduce((t, r) => { const v = r.get(), p = products.find(x => x.id === v.product_id); return t + v.quantity * num(p?.price); }, 0);
+    const who = f.name.value.trim() || f.phone.value.trim();
+    if (!who || !f.date.value) { toast('Add a phone number or name, and the date it is needed'); return false; }
+    if (!items.children.length) { toast('Add at least one cookie'); return false; }
+    const orderTotal = [...items.children].reduce((t, r) => { const v = r.get(), p = products.find(x => x.id === v.product_id); return t + v.quantity * priceOf(p); }, 0);
     if (num(f.dep.value) < 0 || (f.pay.value === 'deposit_paid' && num(f.dep.value) > orderTotal)) { toast('The deposit is more than the order total. Please check it.'); return false; }
-    const rec = { customer_name: f.name.value.trim(), phone: f.phone.value, due_date: f.date.value, fulfilment: f.ful.value, pickup_location: f.loc.value, delivery_address: f.addr.value, payment_status: f.pay.value, deposit_amount: num(f.dep.value), notes: f.notes.value };
+    const rec = { customer_name: who, phone: f.phone.value.trim(), due_date: f.date.value, fulfilment: f.ful.value, pickup_location: f.loc.value, delivery_address: f.addr.value, payment_status: f.pay.value, deposit_amount: num(f.dep.value), notes: f.notes.value };
     const id = o ? (await q(sb.from('reservations').update(rec).eq('id', o.id)), o.id) : (await q(sb.from('reservations').insert(rec).select()))[0].id;
     await q(sb.from('reservation_items').delete().eq('reservation_id', id));
-    const rows = [...items.children].map(r => r.get()).map(x => ({ reservation_id: id, ...x, unit_price: num(products.find(p => p.id === x.product_id).price) }));
+    const rows = [...items.children].map(r => r.get()).map(x => ({ reservation_id: id, ...x, unit_price: priceOf(products.find(p => p.id === x.product_id)) }));
     await q(sb.from('reservation_items').insert(rows)); refresh();
+    if (o) return;
+    const saved = (await q(sb.from('reservations').select('*, reservation_items(*, products(name, jars_per_unit))').eq('id', id)))[0];
+    return () => showInvoice(saved); // a new order goes straight to its invoice
   });
   if (o) items.parentNode.append(h('button', { class: 'del small', style: 'margin-top:12px', onclick: async () => { if (await ask('Delete this reservation?', `${o.customer_name}'s order will be removed.`, 'Delete')) { await q(sb.from('reservations').delete().eq('id', o.id)); close(); toast('Deleted'); refresh(); } } }, 'Delete reservation'));
+}
+
+// ---------- customer invoices ----------
+// phone as WhatsApp wants it: country code first, digits only. Malaysian numbers may be typed as 012-345 6789, 12..., 6012... or +6012...
+function waNumber(phone) {
+  const t = (phone || '').trim(); let d = t.replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (!t.startsWith('+')) { if (d.startsWith('0')) d = '6' + d; else if (/^1\d{8,9}$/.test(d)) d = '60' + d; }
+  return d.length >= 10 && d.length <= 15 ? d : '';
+}
+const longDate = d => new Date(d.slice(0, 10) + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function invoiceFor(o, payTo) {
+  const made = new Date(o.created_at || Date.now()); made.setMinutes(made.getMinutes() - made.getTimezoneOffset());
+  const day = made.toISOString().slice(0, 10);
+  const lines = o.reservation_items.map(i => ({ name: i.products.name, qty: i.quantity, price: num(i.unit_price), total: i.quantity * num(i.unit_price) }));
+  const total = lines.reduce((t, l) => t + l.total, 0), paid = o.payment_status === 'paid' ? total : o.payment_status === 'deposit_paid' ? num(o.deposit_amount) : 0;
+  return { no: `AO-${day.slice(2).replaceAll('-', '')}-${o.id.slice(0, 4).toUpperCase()}`, date: longDate(day), name: o.customer_name, lines, total, paid, balance: Math.max(0, total - paid), payTo: (payTo || '').trim(),
+    get: o.fulfilment === 'delivery' ? `Delivery on ${longDate(o.due_date)}${o.delivery_address ? ' to ' + o.delivery_address : ''}` : `Pick up on ${longDate(o.due_date)} at ${o.pickup_location || 'Sini Mart'}` };
+}
+function invoiceText(v) {
+  return [`*Aleya's Oven*`, `Invoice ${v.no}`, v.date, `For: ${v.name}`, '', ...v.lines.map(l => `${l.qty} × ${l.name} @ ${rm(l.price)} = ${rm(l.total)}`), '', `*Total: ${rm(v.total)}*`,
+    ...(v.balance ? [...(v.paid ? [`Deposit paid: ${rm(v.paid)}`] : []), `*To pay: ${rm(v.balance)}*`] : ['Paid in full']), '', v.get, ...(v.balance && v.payTo ? ['', '*Pay to:*', v.payTo] : []), '', 'Thank you for your order!'].join('\n');
+}
+// the same invoice as a picture, always light so it looks the same in every chat
+async function invoicePicture(v) {
+  const W = 1080, M = 72, R = W - M, sans = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', ink = '#1d1d1f', grey = '#6e6e73', pink = '#c2367f';
+  const logo = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'logo.webp'; });
+  const paint = (c, H) => { // runs twice: once to measure the height, once to draw
+    const font = (size, weight = 400) => { c.font = `${weight} ${size}px ${sans}`; };
+    const wrap = (text, width) => text.split('\n').flatMap(par => { const out = ['']; for (let word of par.split(' ')) {
+      while (c.measureText(word).width > width) { let n = word.length; while (n > 1 && c.measureText(word.slice(0, n)).width > width) n--; if (out.at(-1)) out.push(''); out[out.length - 1] = word.slice(0, n); out.push(''); word = word.slice(n); }
+      const t = out.at(-1) ? out.at(-1) + ' ' + word : word; if (c.measureText(t).width > width) out.push(word); else out[out.length - 1] = t; } return out; });
+    const text = (t, x, yy, color, align = 'left') => { c.fillStyle = color; c.textAlign = align; c.fillText(t, x, yy); };
+    const rule = yy => { c.fillStyle = '#e5e5ea'; c.fillRect(M, yy, W - 2 * M, 2); };
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    const g = c.createLinearGradient(0, 0, W, 260); g.addColorStop(0, '#ffd9ea'); g.addColorStop(.6, '#ff9fcd'); g.addColorStop(1, '#ffc7a8'); c.fillStyle = g; c.fillRect(0, 0, W, 260);
+    if (logo) { c.save(); c.beginPath(); c.arc(M + 80, 130, 80, 0, 7); c.clip(); c.drawImage(logo, M, 50, 160, 160); c.restore(); }
+    font(56, 700); text('Invoice', M + 196, 124, ink); font(32); text("Aleya's Oven", M + 196, 174, ink);
+    font(30, 600); text(v.no, R, 116, ink, 'right'); font(30); text(v.date, R, 166, ink, 'right');
+    let y = 340; font(28); text('For', M, y, grey); font(40, 600); for (const t of wrap(v.name, W - 2 * M)) text(t, M, y += 52, ink);
+    font(30); for (const t of wrap(v.get, W - 2 * M)) text(t, M, y += 44, grey);
+    rule(y += 44);
+    for (const l of v.lines) { font(34, 600); text(rm(l.total), R, y + 58, ink, 'right'); for (const t of wrap(l.name, 640)) text(t, M, (y += 46) + 12, ink); font(28); text(`${l.qty} × ${rm(l.price)}`, M, (y += 42) + 12, grey); rule(y += 42); }
+    const row = (a, b, size, weight, color) => { font(size, weight); text(a, M, y += size + 26, color); text(b, R, y, color, 'right'); };
+    y += 10; row('Total', rm(v.total), 34, 600, ink);
+    if (v.balance) { if (v.paid) row('Deposit paid', '− ' + rm(v.paid), 34, 400, grey); row('To pay', rm(v.balance), 52, 700, pink); } else row('Paid in full', rm(0) + ' to pay', 40, 700, '#1a7f46');
+    if (v.balance && v.payTo) { y += 50; font(28); const pay = wrap(v.payTo, W - 2 * M - 64); c.fillStyle = '#f5f5f7'; c.beginPath(); c.roundRect(M, y, W - 2 * M, 100 + pay.length * 46, 28); c.fill(); text('Pay to', M + 32, y + 54, grey); y += 60; font(34, 500); for (const t of pay) text(t, M + 32, y += 46, ink); y += 40; }
+    font(30); text('Thank you for your order!', W / 2, y += 90, grey, 'center');
+    return y + 60;
+  };
+  const measure = document.createElement('canvas'); measure.width = W; measure.height = 10;
+  const H = Math.ceil(paint(measure.getContext('2d'), 10)), cv = document.createElement('canvas'); cv.width = W; cv.height = H; paint(cv.getContext('2d'), H);
+  return new Promise(ok => cv.toBlob(ok, 'image/png'));
+}
+async function showInvoice(o) {
+  let payTo = '';
+  try { const { data } = await sb.from('settings').select('payment_details').eq('id', 1); payTo = data?.[0]?.payment_details || ''; } catch { /* the invoice still works without it */ }
+  const img = h('img', { class: 'invoice', alt: '' }), phone = h('input', { type: 'tel', value: o.phone || '', placeholder: '012-345 6789' });
+  const send = h('a', { class: 'btn', target: '_blank', rel: 'noopener', onclick: e => { if (!waNumber(phone.value)) { e.preventDefault(); toast('Type the full phone number, like 012-345 6789'); phone.focus(); } } }, 'Send on WhatsApp');
+  const pay = h('button', { class: 'ghost small', onclick: () => editPayment() });
+  let file;
+  // everything is prepared up front: phones only allow sharing straight after a tap
+  const link = () => { const n = waNumber(phone.value); send.href = `https://wa.me/${n}?text=${encodeURIComponent(invoiceText(invoiceFor(o, payTo)))}`; };
+  const draw = async () => {
+    const v = invoiceFor(o, payTo); link(); pay.textContent = payTo ? 'Change payment details' : '+ Add your bank or DuitNow details';
+    const blob = await invoicePicture(v); file = new File([blob], `Invoice ${v.no}.png`, { type: 'image/png' });
+    if (img.src) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(blob); img.alt = `Invoice ${v.no} for ${v.name}, ${rm(v.balance)} to pay`;
+  };
+  const share = async () => {
+    if (!file) return;
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('Could not share the picture'); } return; }
+    const a = h('a', { href: img.src, download: file.name }); document.body.append(a); a.click(); a.remove(); toast('Picture saved to your downloads');
+  };
+  const editPayment = () => {
+    const t = h('textarea', { rows: 4, placeholder: 'Maybank 1234 5678 9012\nName on the account' }); t.value = payTo;
+    modal('Payment details', h('div', {}, h('label', {}, 'Shown on every invoice that still has money to pay'), t), async () => { await q(sb.from('settings').upsert({ id: 1, payment_details: t.value.trim(), updated_at: new Date().toISOString() })); payTo = t.value.trim(); await draw(); });
+  };
+  phone.oninput = link;
+  phone.onchange = async () => {
+    const now = phone.value.trim(); if (now === (o.phone || '') || !waNumber(now)) return;
+    const change = { phone: now, ...(o.customer_name === o.phone ? { customer_name: now } : {}) }; // an order without a name goes by its number
+    await q(sb.from('reservations').update(change).eq('id', o.id)); Object.assign(o, change); await draw(); refresh();
+  };
+  link();
+  const sheet = openSheet('Invoice', [img, h('label', {}, 'Customer WhatsApp number'), phone,
+    h('div', { class: 'row', style: 'margin-top:14px' }, send, h('button', { class: 'ghost', onclick: share }, 'Share picture'), h('button', { class: 'ghost', onclick: () => sheet.close() }, 'Done')), h('div', { style: 'margin-top:12px' }, pay)]);
+  await draw();
 }
 
 // ---------- bake list ----------
