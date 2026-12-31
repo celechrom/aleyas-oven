@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ffffff">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fffcf8">
 <title>Aleya's Oven</title>
 <link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
 <!-- light or dark is set before anything is drawn: the choice saved on this device, otherwise whatever the device uses -->
 <script>
 const deviceDark = matchMedia('(prefers-color-scheme: dark)');
@@ -13,7 +14,7 @@ function savedTheme() { try { return localStorage.getItem('theme'); } catch { re
 function applyTheme() {
   const theme = savedTheme() || (deviceDark.matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#000000' : '#ffffff';
+  document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#201719' : '#fffcf8';
 }
 applyTheme(); deviceDark.addEventListener('change', applyTheme);
 </script>
